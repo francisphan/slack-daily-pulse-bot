@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/app.js",
-    "dev": "tsx watch src/app.ts"
+    "dev": "tsx watch src/app.ts",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@slack/bolt": "^3.17.0",
