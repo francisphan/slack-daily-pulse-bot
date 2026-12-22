@@ -1,5 +1,5 @@
 import { App } from '@slack/bolt';
-import { DateTime } from 'luxon';
+import { DateTime, IANAZone } from 'luxon';
 import { loadConfig, saveConfig, isPaused, setPaused } from './config';
 import { rescheduleAll } from './scheduler';
 import { AppConfig, TeamMember } from './types';
@@ -710,7 +710,7 @@ function buildRolePickerModal(action: 'add' | 'remove', role: 'admin' | 'manager
 // ── Time validation helper ───────────────────────────────────────────
 
 function isValidTime(value: string): boolean {
-  return /^\d{2}:\d{2}$/.test(value);
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
 // ── Register all command/action/view handlers ────────────────────────
@@ -1273,6 +1273,15 @@ export function registerCommands(app: App): void {
     if (!isValidTime(checkinTime)) errors.checkin_time_block = 'Use HH:MM format (e.g. 17:00)';
     if (!isValidTime(followupTime)) errors.followup_time_block = 'Use HH:MM format (e.g. 09:00)';
     if (!isValidTime(summaryTime)) errors.summary_time_block = 'Use HH:MM format (e.g. 08:00)';
+    if (!IANAZone.isValidZone(timezone)) {
+      errors.timezone_block = 'Use an IANA timezone name (e.g. America/Argentina/Buenos_Aires)';
+    }
+
+    // Every follow-up must land on the same day, or its job would never fire
+    const lastFollowupHour = parseInt(followupTime, 10) + (maxFollowups - 1) * followupInterval;
+    if (maxFollowups > 0 && (lastFollowupHour < 0 || lastFollowupHour > 23) && !errors.followup_time_block) {
+      errors.followup_interval_block = 'The last follow-up would not fall on the same day. Use a shorter interval, fewer follow-ups or an earlier first follow-up.';
+    }
 
     if (Object.keys(errors).length > 0) {
       await ack({ response_action: 'errors', errors });

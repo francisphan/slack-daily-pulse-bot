@@ -150,14 +150,25 @@ function migrateConfigFromJson(): void {
   if (!existing) {
     console.log('Seeding config from config.json into SQLite...');
     d.prepare("INSERT INTO config (key, value) VALUES ('app_config', ?)").run(raw);
+    saveSyncedMembers(fileConfig);
     console.log('  Config seeded successfully.');
     return;
   }
 
+  // Members config.json listed at the last start. One of these that is missing from
+  // the DB was removed through Slack and must stay removed. A DB from before this list
+  // was kept has none: there, a missing member the bot already messaged was removed.
+  const synced = d.prepare("SELECT value FROM config WHERE key = 'synced_members'").get() as { value: string } | undefined;
+  const syncedIds = new Set<string>(
+    synced
+      ? JSON.parse(synced.value)
+      : d.prepare('SELECT slack_id FROM responses UNION SELECT slack_id FROM pending_checkins').pluck().all()
+  );
+
   // Merge any new team members from config.json into the DB
   const dbConfig = JSON.parse(existing.value);
   const existingIds = new Set(dbConfig.team.map((m: any) => m.slack_id));
-  const newMembers = fileConfig.team.filter((m: any) => !existingIds.has(m.slack_id));
+  const newMembers = fileConfig.team.filter((m: any) => !existingIds.has(m.slack_id) && !syncedIds.has(m.slack_id));
 
   if (newMembers.length > 0) {
     dbConfig.team.push(...newMembers);
@@ -165,6 +176,13 @@ function migrateConfigFromJson(): void {
       .run(JSON.stringify(dbConfig, null, 2));
     console.log(`  Merged ${newMembers.length} new team member(s) from config.json: ${newMembers.map((m: any) => m.name).join(', ')}`);
   }
+  saveSyncedMembers(fileConfig);
+}
+
+function saveSyncedMembers(fileConfig: any): void {
+  getDb()
+    .prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('synced_members', ?)")
+    .run(JSON.stringify(fileConfig.team.map((m: any) => m.slack_id)));
 }
 
 function seedAdminRoles(): void {
